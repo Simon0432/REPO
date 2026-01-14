@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "599886680186",
+    "project_id": "dispetsherapp2",
+    "storage_bucket": "dispetsherapp2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:599886680186:android:2e808ede04a60a28db6bc3",
+        "android_client_info": {
+          "package_name": "kz.dispetsher.ap"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDEMdryTDC1Un6jlNCKrEF7ihjdEb3HiZo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:599886680186:android:c7dc9ce4e2fca002db6bc3",
+        "android_client_info": {
+          "package_name": "kz.dispetsher.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDEMdryTDC1Un6jlNCKrEF7ihjdEb3HiZo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
