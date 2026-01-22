@@ -1,1 +1,39 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"dispetsherapp2","appId":"1:599886680186:android:2e808ede04a60a28db6bc3","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"dispetsherapp2","configurations":{"android":"1:599886680186:android:2e808ede04a60a28db6bc3","ios":"1:599886680186:ios:53730f5d497d0126db6bc3","macos":"1:599886680186:ios:53730f5d497d0126db6bc3","web":"1:599886680186:web:c534958b4e093b35db6bc3","windows":"1:599886680186:web:2d2b79db514d95fcdb6bc3"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "dispetsherapp2",
+          "appId": "1:599886680186:android:2e808ede04a60a28db6bc3",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "dispetsherapp2",
+          "configurations": {
+            "android": "1:599886680186:android:2e808ede04a60a28db6bc3",
+            "ios": "1:599886680186:ios:53730f5d497d0126db6bc3",
+            "macos": "1:599886680186:ios:53730f5d497d0126db6bc3",
+            "web": "1:599886680186:web:c534958b4e093b35db6bc3",
+            "windows": "1:599886680186:web:2d2b79db514d95fcdb6bc3"
+          }
+        }
+      }
+    }
+  },
+  "hosting": {
+    "public": "build/web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

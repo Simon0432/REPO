@@ -4,14 +4,15 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'auth_screen.dart';
 import 'screens/client/client_home.dart';
-import 'screens/client/admin_home.dart';
 import 'screens/watcher/watcher_home.dart';
+import 'screens/admin/admin_start_screen.dart';
 
 class RootGate extends StatelessWidget {
   const RootGate({super.key});
 
   Future<String> _getRole(String uid) async {
-    final doc = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+    final doc =
+        await FirebaseFirestore.instance.collection('users').doc(uid).get();
     return (doc.data()?['role'] as String?) ?? 'client';
   }
 
@@ -35,7 +36,7 @@ class RootGate extends StatelessWidget {
         return FutureBuilder<String>(
           future: _getRole(user.uid),
           builder: (context, roleSnap) {
-            if (!roleSnap.hasData) {
+            if (roleSnap.connectionState == ConnectionState.waiting) {
               return const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               );
@@ -43,7 +44,7 @@ class RootGate extends StatelessWidget {
 
             final role = roleSnap.data ?? 'client';
 
-            if (role == 'admin') return const AdminHome();
+            if (role == 'admin') return const AdminStartScreen(); // ✅ тут
             if (role == 'watcher') return const WatcherHome();
 
             return const ClientHome();

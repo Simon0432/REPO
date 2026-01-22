@@ -3,7 +3,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 class AdminHome extends StatefulWidget {
-  const AdminHome({super.key});
+  final String? complexFilter; // ✅ добавили
+  const AdminHome({super.key, this.complexFilter});
 
   @override
   State<AdminHome> createState() => _AdminHomeState();
@@ -55,12 +56,14 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
     }
   }
 
+  // --- Даты ---
   String _fmtDt(DateTime dt) {
     final dd = dt.day.toString().padLeft(2, '0');
     final mm = dt.month.toString().padLeft(2, '0');
+    final yyyy = dt.year.toString();
     final hh = dt.hour.toString().padLeft(2, '0');
     final mi = dt.minute.toString().padLeft(2, '0');
-    return '$dd.$mm $hh:$mi';
+    return '$dd.$mm.$yyyy $hh:$mi';
   }
 
   DateTime? _extractDate(Map<String, dynamic> data) {
@@ -76,13 +79,26 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
     return null;
   }
 
+  String _formatDuration(int ms) {
+    if (ms <= 0) return 'сразу';
+    final duration = Duration(milliseconds: ms);
+    if (duration.inDays > 0) return '${duration.inDays} дн. ${duration.inHours % 24} ч.';
+    if (duration.inHours > 0) return '${duration.inHours} ч. ${duration.inMinutes % 60} мин.';
+    return '${duration.inMinutes} мин.';
+  }
+
   // --- Этапы ---
+  List<Map<String, dynamic>> _readSteps(Map<String, dynamic> data) {
+    final raw = (data['workSteps'] as List?) ?? [];
+    final list = raw.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    list.sort((a, b) => (a['atMs'] ?? 0).compareTo(b['atMs'] ?? 0));
+    return list;
+  }
+
   String _lastStepTitle(Map<String, dynamic> data) {
-    final steps = (data['workSteps'] as List?) ?? [];
+    final steps = _readSteps(data);
     if (steps.isEmpty) return '—';
-    final sorted = steps.map((e) => Map<String, dynamic>.from(e as Map)).toList()
-      ..sort((a, b) => (a['atMs'] ?? 0).compareTo(b['atMs'] ?? 0));
-    return (sorted.last['title'] ?? '—').toString();
+    return (steps.last['title'] ?? '—').toString();
   }
 
   Future<void> _addStep(String requestId, String title, String note) async {
@@ -95,7 +111,6 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
           'by': FirebaseAuth.instance.currentUser?.uid ?? '',
         }
       ]),
-      // при любом этапе автоматически переводим из new в in_progress (если хочешь)
       'status': 'in_progress',
       'updatedAt': FieldValue.serverTimestamp(),
       'updatedBy': FirebaseAuth.instance.currentUser?.uid ?? '',
@@ -116,6 +131,11 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
         }
       ]),
     });
+  }
+
+  // ✅ Удаление заявки
+  Future<void> _deleteRequest(String requestId) async {
+    await FirebaseFirestore.instance.collection('requests').doc(requestId).delete();
   }
 
   // --- Диалог добавления этапа ---
@@ -183,16 +203,12 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
           children: [
             TextField(
               controller: titleCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Название этапа',
-              ),
+              decoration: const InputDecoration(labelText: 'Название этапа'),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: noteCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Комментарий',
-              ),
+              decoration: const InputDecoration(labelText: 'Комментарий'),
             ),
           ],
         ),
@@ -207,19 +223,17 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
               final note = noteCtrl.text.trim();
               if (title.isEmpty) return;
 
-              // Получаем текущие этапы
               final doc = await FirebaseFirestore.instance.collection('requests').doc(requestId).get();
               final data = doc.data() as Map<String, dynamic>;
               final stepsRaw = (data['workSteps'] as List?) ?? [];
               final steps = stepsRaw.map((e) => Map<String, dynamic>.from(e as Map)).toList()
                 ..sort((a, b) => (a['atMs'] ?? 0).compareTo(b['atMs'] ?? 0));
 
-              // Обновляем нужный этап
               if (stepIndex >= 0 && stepIndex < steps.length) {
                 steps[stepIndex]['title'] = title;
                 steps[stepIndex]['note'] = note;
-                
-                // Сохраняем обратно
+                steps[stepIndex]['editedAtMs'] = DateTime.now().millisecondsSinceEpoch;
+
                 await FirebaseFirestore.instance.collection('requests').doc(requestId).update({
                   'workSteps': steps,
                   'updatedAt': FieldValue.serverTimestamp(),
@@ -263,7 +277,7 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
     );
   }
 
-  // --- Табы / запросы ---
+  // --- UI ---
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -307,11 +321,15 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
   Widget _buildRequestList(String? statusFilter) {
     Query query = FirebaseFirestore.instance.collection('requests');
 
+    // ✅ фильтр по комплексу
+    if (widget.complexFilter != null && widget.complexFilter!.trim().isNotEmpty) {
+      query = query.where('complexName', isEqualTo: widget.complexFilter);
+    }
+
     if (statusFilter != null) {
       query = query.where('status', isEqualTo: statusFilter);
     }
 
-    // ✅ всегда безопасно: без orderBy (чтобы не ломались старые документы)
     return StreamBuilder<QuerySnapshot>(
       stream: query.snapshots(),
       builder: (context, snap) {
@@ -336,7 +354,7 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
           );
         }
 
-        // ✅ сортируем в приложении: новые сверху
+        // сортировка: новые сверху
         docs.sort((a, b) {
           final ad = a.data() as Map<String, dynamic>;
           final bd = b.data() as Map<String, dynamic>;
@@ -372,7 +390,6 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
     );
   }
 
-  // --- Карточка заявки в списке ---
   Widget _buildRequestCard(String docId, Map<String, dynamic> data) {
     final status = (data['status'] ?? 'new').toString();
     final complex = (data['complexName'] ?? '—').toString();
@@ -452,26 +469,22 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
     );
   }
 
-  // --- Детали: читаем документ "вживую" ---
+  // --- Детали заявки ---
   void _showDetailsSheet(String requestId) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (context) => DraggableScrollableSheet(
-        initialChildSize: 0.78,
-        maxChildSize: 0.92,
+        initialChildSize: 0.85,
+        maxChildSize: 0.95,
         minChildSize: 0.55,
         expand: false,
         builder: (context, scrollController) => StreamBuilder<DocumentSnapshot>(
           stream: FirebaseFirestore.instance.collection('requests').doc(requestId).snapshots(),
           builder: (context, snap) {
-            if (!snap.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snap.hasError) {
-              return Center(child: Text('Ошибка: ${snap.error}'));
-            }
+            if (!snap.hasData) return const Center(child: CircularProgressIndicator());
+            if (snap.hasError) return Center(child: Text('Ошибка: ${snap.error}'));
 
             final data = (snap.data!.data() as Map<String, dynamic>?) ?? {};
             final status = (data['status'] ?? 'new').toString();
@@ -480,12 +493,18 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
             final breakdown = (data['breakdown'] ?? '—').toString();
             final comment = (data['comment'] ?? '').toString();
             final phone = (data['phone'] ?? '').toString();
-            final dt = _extractDate(data);
-            final dateStr = dt == null ? '—' : _fmtDt(dt);
 
-            final stepsRaw = (data['workSteps'] as List?) ?? [];
-            final steps = stepsRaw.map((e) => Map<String, dynamic>.from(e as Map)).toList()
-              ..sort((a, b) => (a['atMs'] ?? 0).compareTo(b['atMs'] ?? 0));
+            final createdAt = _extractDate(data);
+            final createdAtStr = createdAt == null ? '—' : _fmtDt(createdAt);
+
+            final steps = _readSteps(data);
+
+            // общее время решения
+            String totalTimeLabel = '';
+            if (status == 'done' && steps.isNotEmpty && createdAt != null) {
+              final endMs = (steps.last['atMs'] ?? DateTime.now().millisecondsSinceEpoch) as int;
+              totalTimeLabel = _formatDuration(endMs - createdAt.millisecondsSinceEpoch);
+            }
 
             return SingleChildScrollView(
               controller: scrollController,
@@ -505,105 +524,68 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
 
                   _infoSection('ЗАЯВКА', [
                     _infoRow('Статус', _statusRu(status)),
-                    _infoRow('Создано', dateStr),
+                    _infoRow('Создано', createdAtStr),
                     _infoRow('Комплекс', complex),
                     _infoRow('Поломка', breakdown),
                     if (comment.isNotEmpty) _infoRow('Комментарий', comment),
                     if (phone.isNotEmpty) _infoRow('Телефон', phone),
                   ]),
 
-                  const SizedBox(height: 18),
+                  if (totalTimeLabel.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade600,
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.green.withOpacity(0.2),
+                            blurRadius: 8,
+                            offset: const Offset(0, 4),
+                          )
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.check_circle_outline, color: Colors.white, size: 20),
+                          const SizedBox(width: 12),
+                          Text(
+                            'Решено за $totalTimeLabel',
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 24),
                   const Text(
                     'ХРОНОЛОГИЯ РАБОТ',
-                    style: TextStyle(color: Colors.grey, fontWeight: FontWeight.bold, fontSize: 12),
+                    style: TextStyle(color: Colors.blueGrey, fontWeight: FontWeight.bold, fontSize: 12),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 14),
 
                   if (steps.isEmpty)
                     Container(
+                      width: double.infinity,
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: Colors.grey.shade50,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: Colors.grey.shade200),
                       ),
-                      child: const Text('Этапов пока нет. Добавь первый этап ниже 👇', style: TextStyle(color: Colors.grey)),
+                      child: const Text(
+                        'Этапов пока нет. Добавь первый этап ниже 👇',
+                        style: TextStyle(color: Colors.grey),
+                      ),
                     )
                   else
-                    Column(
-                      children: steps.asMap().entries.map((entry) {
-                        final stepIndex = entry.key;
-                        final s = entry.value;
-                        final title = (s['title'] ?? '—').toString();
-                        final note = (s['note'] ?? '').toString();
-                        final atMs = s['atMs'];
-                        String time = '';
-                        if (atMs is int) {
-                          time = _fmtDt(DateTime.fromMillisecondsSinceEpoch(atMs));
-                        }
+                    _adminTimeline(steps: steps, createdAt: createdAt, requestId: requestId, status: status),
 
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: Colors.grey.shade200),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                width: 10,
-                                height: 10,
-                                margin: const EdgeInsets.only(top: 6),
-                                decoration: BoxDecoration(
-                                  color: status == 'done' ? Colors.green : Colors.blue,
-                                  borderRadius: BorderRadius.circular(99),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                    if (note.isNotEmpty) ...[
-                                      const SizedBox(height: 4),
-                                      Text(note, style: TextStyle(color: Colors.grey.shade700, fontSize: 12)),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  if (time.isNotEmpty)
-                                    Text(time, style: TextStyle(color: Colors.grey.shade500, fontSize: 11)),
-                                  const SizedBox(height: 4),
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      InkWell(
-                                        onTap: () => _editStep(requestId, s, stepIndex),
-                                        child: Icon(Icons.edit, size: 18, color: Colors.blue[700]),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      InkWell(
-                                        onTap: () => _deleteStep(requestId, s),
-                                        child: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        );
-                      }).toList(),
-                    ),
+                  const SizedBox(height: 14),
 
-                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -630,7 +612,47 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
                     ],
                   ),
 
+                  // ✅ ДОБАВИЛ: удалить заявку полностью
                   const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red,
+                        side: const BorderSide(color: Colors.red),
+                      ),
+                      onPressed: () async {
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Удалить заявку?'),
+                            content: const Text('Заявка будет удалена полностью. Отменить нельзя.'),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: const Text('Отмена'),
+                              ),
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('Удалить'),
+                              ),
+                            ],
+                          ),
+                        );
+
+                        if (ok == true) {
+                          await _deleteRequest(requestId);
+                          if (context.mounted) Navigator.pop(context); // закрыть bottom sheet
+                        }
+                      },
+                      icon: const Icon(Icons.delete_forever),
+                      label: const Text('Удалить заявку'),
+                    ),
+                  ),
+
+                  const SizedBox(height: 10),
+
                   if (status == 'done')
                     SizedBox(
                       width: double.infinity,
@@ -662,6 +684,134 @@ class _AdminHomeState extends State<AdminHome> with SingleTickerProviderStateMix
           },
         ),
       ),
+    );
+  }
+
+  // --- Красивый таймлайн как у смотрителя + редактирование ---
+  Widget _adminTimeline({
+    required List<Map<String, dynamic>> steps,
+    required DateTime? createdAt,
+    required String requestId,
+    required String status,
+  }) {
+    return Column(
+      children: List.generate(steps.length, (index) {
+        final s = steps[index];
+        final title = (s['title'] ?? '—').toString();
+        final note = (s['note'] ?? '').toString();
+        final atMs = (s['atMs'] ?? 0) as int;
+
+        final time = _fmtDt(DateTime.fromMillisecondsSinceEpoch(atMs));
+
+        String diffLabel = '';
+        if (index == 0 && createdAt != null) {
+          diffLabel = 'Через ${_formatDuration(atMs - createdAt.millisecondsSinceEpoch)} после создания';
+        } else if (index > 0) {
+          final prevMs = (steps[index - 1]['atMs'] ?? 0) as int;
+          diffLabel = '+ ${_formatDuration(atMs - prevMs)} с пред. этапа';
+        }
+
+        final isLast = index == steps.length - 1;
+
+        return IntrinsicHeight(
+          child: Row(
+            children: [
+              SizedBox(
+                width: 30,
+                child: Column(
+                  children: [
+                    Container(
+                      width: 12,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.blue, width: 3),
+                      ),
+                    ),
+                    if (!isLast)
+                      Expanded(
+                        child: Container(width: 2, color: Colors.grey.shade300),
+                      ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 18),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.grey.shade200),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                title,
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                              ),
+                            ),
+                            Text(
+                              time.split(' ').last,
+                              style: TextStyle(
+                                color: Colors.grey.shade500,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+
+                            // редактирование только если не done
+                            if (status != 'done') ...[
+                              InkWell(
+                                onTap: () => _editStep(requestId, s, index),
+                                child: Icon(Icons.edit, size: 18, color: Colors.blue[700]),
+                              ),
+                              const SizedBox(width: 8),
+                              InkWell(
+                                onTap: () => _deleteStep(requestId, s),
+                                child: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (note.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(note, style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
+                        ],
+                        if (diffLabel.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.blueGrey.withOpacity(0.08),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              diffLabel,
+                              style: TextStyle(
+                                color: Colors.blueGrey.shade700,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }),
     );
   }
 
